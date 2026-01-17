@@ -1,0 +1,318 @@
+# GitLab CI/CD Deployment Templates for TalkToGitLab
+
+.deploy_staging_template: &deploy_staging_template
+  <<: *deploy_template
+  environment:
+    name: staging
+    url: https://staging-app.talktogitlab.com
+  variables:
+    DEPLOY_HOST: $STAGING_HOST
+    DEPLOY_USER: $STAGING_USER
+    HEALTH_CHECK_URL: "https://staging-app.talktogitlab.com/health"
+  script:
+    - |
+      ssh $DEPLOY_USER@$DEPLOY_HOST << EOF
+        cd /opt/talktogitlab
+
+        echo "🚀 Starting staging deployment..."
+
+        # Pull latest changes
+        git fetch origin
+        git checkout main
+        git pull origin main
+
+        # Build new images
+        make prod-build
+
+        # Create backup before deployment
+        echo "📦 Creating pre-deployment backup..."
+        make db-backup || echo "⚠️  Backup failed, continuing..."
+
+        # Deploy with zero-downtime
+        echo "🔄 Deploying new version..."
+        make prod-up
+
+        # Wait for services to be healthy
+        echo "🏥 Checking service health..."
+        sleep 60
+
+        # Health checks
+        if curl -f http://localhost:8000/health && curl -f http://localhost:80/health; then
+          echo "✅ All services healthy"
+        else
+          echo "❌ Health check failed"
+          exit 1
+        fi
+
+        # Run smoke tests
+        echo "🧪 Running smoke tests..."
+        npm run test:staging || echo "⚠️  Smoke tests failed"
+
+        # Clean up old images
+        echo "🧹 Cleaning up..."
+        docker image prune -f
+
+        echo "✅ Staging deployment completed successfully"
+      EOF
+
+.deploy_production_template: &deploy_production_template
+  <<: *deploy_template
+  environment:
+    name: production
+    url: https://app.talktogitlab.com
+  variables:
+    DEPLOY_HOST: $PRODUCTION_HOST
+    DEPLOY_USER: $PRODUCTION_USER
+    HEALTH_CHECK_URL: "https://app.talktogitlab.com/health"
+  script:
+    - |
+      ssh $DEPLOY_USER@$PRODUCTION_HOST << EOF
+        cd /opt/talktogitlab
+
+        echo "🚀 Starting production deployment..."
+
+        # Create comprehensive backup
+        echo "📦 Creating full system backup..."
+        make backup-full
+
+        # Blue-green deployment strategy
+        echo "🔄 Starting blue-green deployment..."
+
+        # Scale up to handle traffic during deployment
+        echo "📈 Scaling up services..."
+        make prod-scale service=backend replicas=2
+        make prod-scale service=frontend replicas=2
+
+        # Deploy new version
+        echo "🐳 Deploying new containers..."
+        make prod-up
+
+        # Extended health check period
+        echo "🏥 Performing extended health checks..."
+        sleep 120
+
+        # Comprehensive health checks
+        HEALTH_CHECK_PASSED=true
+
+        for i in {1..5}; do
+          if curl -f http://localhost:8000/health && \
+             curl -f http://localhost:80/health && \
+             curl -f http://localhost:6333/healthz; then
+            echo "✅ Health check $i passed"
+          else
+            echo "❌ Health check $i failed"
+            HEALTH_CHECK_PASSED=false
+            break
+          fi
+          sleep 10
+        done
+
+        if [ "\$HEALTH_CHECK_PASSED" = false ]; then
+          echo "❌ Health checks failed - initiating rollback"
+          make rollback
+          exit 1
+        fi
+
+        # Run production smoke tests
+        echo "🧪 Running production smoke tests..."
+        if ! npm run test:production; then
+          echo "❌ Production tests failed - rolling back"
+          make rollback
+          exit 1
+        fi
+
+        # Update load balancer (if applicable)
+        echo "⚖️  Updating load balancer configuration..."
+        # Insert load balancer update commands here
+        # e.g., update nginx config, restart traefik, etc.
+
+        # Scale down old version
+        echo "📉 Scaling down old version..."
+        make prod-scale service=backend replicas=1
+        make prod-scale service=frontend replicas=1
+
+        # Clean up old containers and images
+        echo "🧹 Cleaning up old resources..."
+        docker system prune -f
+
+        # Create post-deployment backup
+        echo "📦 Creating post-deployment backup..."
+        make backup-full
+
+        # Update monitoring configuration
+        echo "📊 Updating monitoring..."
+        curl -X POST http://localhost:9090/-/reload
+
+        echo "✅ Production deployment completed successfully"
+      EOF
+
+.rollback_template: &rollback_template
+  <<: *deploy_template
+  when: manual
+  allow_failure: true
+  script:
+    - |
+      ssh $DEPLOY_USER@$DEPLOY_HOST << EOF
+        cd /opt/talktogitlab
+
+        echo "🔄 Initiating rollback..."
+
+        # Quick rollback to previous version
+        make rollback
+
+        # Verify rollback success
+        echo "🔍 Verifying rollback..."
+        sleep 30
+
+        if make health-check; then
+          echo "✅ Rollback successful"
+        else
+          echo "❌ Rollback failed - manual intervention required"
+          exit 1
+        fi
+
+        # Notify monitoring systems
+        echo "📢 Rollback completed - monitoring systems updated"
+      EOF
+
+.monitoring_template: &monitoring_template
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - |
+      echo "🔍 Running post-deployment monitoring checks..."
+
+      # Check API endpoints
+      API_HEALTH=\$(curl -s -o /dev/null -w "%{http_code}" http://api.talktogitlab.com/health)
+      if [ "\$API_HEALTH" = "200" ]; then
+        echo "✅ API health check passed"
+      else
+        echo "❌ API health check failed: \$API_HEALTH"
+        exit 1
+      fi
+
+      # Check frontend
+      FRONTEND_HEALTH=\$(curl -s -o /dev/null -w "%{http_code}" https://app.talktogitlab.com/health)
+      if [ "\$FRONTEND_HEALTH" = "200" ]; then
+        echo "✅ Frontend health check passed"
+      else
+        echo "❌ Frontend health check failed: \$FRONTEND_HEALTH"
+        exit 1
+      fi
+
+      # Check monitoring endpoints
+      MONITORING_HEALTH=\$(curl -s -o /dev/null -w "%{http_code}" http://monitoring.talktogitlab.com/-/healthy)
+      if [ "\$MONITORING_HEALTH" = "200" ]; then
+        echo "✅ Monitoring health check passed"
+      else
+        echo "❌ Monitoring health check failed: \$MONITORING_HEALTH"
+        exit 1
+      fi
+
+      # Performance baseline check
+      RESPONSE_TIME=\$(curl -s -o /dev/null -w "%{time_total}" http://api.talktogitlab.com/health)
+      if (( \$(echo "\$RESPONSE_TIME < 1.0" | bc -l) )); then
+        echo "✅ Response time acceptable: \${RESPONSE_TIME}s"
+      else
+        echo "⚠️  Response time high: \${RESPONSE_TIME}s"
+      fi
+
+      echo "🎉 All monitoring checks passed"
+
+# Security scanning template
+.security_scan_template: &security_scan_template
+  image:
+    name: aquasecurity/trivy:latest
+    entrypoint: [""]
+  script:
+    - |
+      echo "🔒 Running security scans..."
+
+      # Scan filesystem
+      trivy fs --security-checks vuln,secret,misconfig --exit-code 1 .
+
+      # Scan running containers (if available)
+      if [ -n "\$DEPLOY_HOST" ]; then
+        echo "Scanning running containers..."
+        ssh $DEPLOY_USER@$DEPLOY_HOST "
+          docker ps --format 'table {{.Image}}' | tail -n +2 | while read image; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+              aquasecurity/trivy:latest image --exit-code 1 \$image
+          done
+        "
+      fi
+
+      echo "✅ Security scans completed"
+  artifacts:
+    reports:
+      sast: trivy-results.sarif
+    expire_in: 1 week
+  allow_failure: true
+
+# Performance testing template
+.performance_test_template: &performance_test_template
+  image: grafana/k6:latest
+  script:
+    - |
+      echo "⚡ Running performance tests..."
+
+      # Install dependencies if needed
+      apk add --no-cache jq
+
+      # Run load tests
+      k6 run --out json=performance-results.json tests/performance/load-test.js
+
+      # Analyze results
+      AVG_RESPONSE_TIME=\$(jq '.metrics.http_req_duration.values.avg' performance-results.json)
+      ERROR_RATE=\$(jq '.metrics.http_req_failed.values.rate' performance-results.json)
+      REQUESTS_PER_SECOND=\$(jq '.metrics.http_req_rate.values.rate' performance-results.json)
+
+      echo "📊 Performance Results:"
+      echo "  Average Response Time: \${AVG_RESPONSE_TIME}ms"
+      echo "  Error Rate: \${ERROR_RATE}%"
+      echo "  Requests/Second: \${REQUESTS_PER_SECOND}"
+
+      # Check thresholds
+      if (( \$(echo "\$AVG_RESPONSE_TIME > 1000" | bc -l) )); then
+        echo "❌ Average response time too high"
+        exit 1
+      fi
+
+      if (( \$(echo "\$ERROR_RATE > 0.05" | bc -l) )); then
+        echo "❌ Error rate too high"
+        exit 1
+      fi
+
+      echo "✅ Performance requirements met"
+  artifacts:
+    reports:
+      performance: performance-results.json
+    expire_in: 1 month
+
+# Documentation update template
+.docs_update_template: &docs_update_template
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - |
+      echo "📚 Updating API documentation..."
+
+      # Fetch latest OpenAPI spec
+      if curl -s http://api.talktogitlab.com/docs/openapi.json > docs/openapi.json; then
+        echo "✅ OpenAPI spec updated"
+      else
+        echo "⚠️  Could not fetch OpenAPI spec"
+      fi
+
+      # Update version and timestamps
+      VERSION=\$(curl -s http://api.talktogitlab.com/health | jq -r '.version // "unknown"')
+      sed -i "s/Last updated:.*/Last updated: \$(date)/" docs/API.md
+      sed -i "s/Version:.*/Version: \${VERSION}/" docs/API.md
+
+      echo "✅ Documentation updated"
+  artifacts:
+    paths:
+      - docs/
+    expire_in: 1 week

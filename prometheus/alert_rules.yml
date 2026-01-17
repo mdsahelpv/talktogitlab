@@ -1,0 +1,164 @@
+groups:
+  - name: talktogitlab_alerts
+    rules:
+      # Application Health Alerts
+      - alert: BackendDown
+        expr: up{job="talktogitlab-backend"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TalkToGitLab Backend is down"
+          description: "TalkToGitLab backend has been down for more than 5 minutes."
+
+      - alert: FrontendDown
+        expr: up{job="talktogitlab-frontend"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TalkToGitLab Frontend is down"
+          description: "TalkToGitLab frontend has been down for more than 5 minutes."
+
+      # Database Alerts
+      - alert: PostgreSQLDown
+        expr: up{job="postgresql"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL database is not responding."
+
+      - alert: RedisDown
+        expr: up{job="redis"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis is down"
+          description: "Redis cache is not responding."
+
+      - alert: QdrantDown
+        expr: up{job="qdrant"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Qdrant is down"
+          description: "Qdrant vector database is not responding."
+
+      # Performance Alerts
+      - alert: HighCPUUsage
+        expr: rate(container_cpu_usage_seconds_total{container_name=~"talktogitlab-.*"}[5m]) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage detected"
+          description: "CPU usage is above 80% for more than 10 minutes."
+
+      - alert: HighMemoryUsage
+        expr: (container_memory_usage_bytes{container_name=~"talktogitlab-.*"} / container_spec_memory_limit_bytes) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is above 90%."
+
+      - alert: DiskSpaceLow
+        expr: (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space"
+          description: "Disk usage is above 85%."
+
+      # Application-specific Alerts
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High error rate detected"
+          description: "HTTP 5xx error rate is above 5%."
+
+      - alert: SlowResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow response times"
+          description: "95th percentile response time is above 5 seconds."
+
+      - alert: DatabaseConnectionPoolExhausted
+        expr: pg_stat_activity_count{state="idle"} / pg_settings_max_connections > 0.9
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database connection pool exhausted"
+          description: "PostgreSQL connection pool usage is above 90%."
+
+      # AI/ML Service Alerts
+      - alert: OllamaDown
+        expr: up{job="ollama"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ollama AI service is down"
+          description: "Ollama AI model service has been down for more than 10 minutes."
+
+      # Security Alerts
+      - alert: FailedLoginAttempts
+        expr: rate(auth_failed_total[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High number of failed login attempts"
+          description: "More than 10 failed login attempts per minute detected."
+
+      - alert: SuspiciousActivity
+        expr: rate(audit_events_total{severity="critical"}[5m]) > 5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Suspicious activity detected"
+          description: "High number of critical audit events detected."
+
+  - name: infrastructure_alerts
+    rules:
+      # Node-level alerts
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node is down"
+          description: "Node exporter is not responding."
+
+      - alert: NodeOutOfMemory
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node out of memory"
+          description: "Node memory usage is above 95%."
+
+      - alert: NodeHighCPU
+        expr: (1 - rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node high CPU usage"
+          description: "Node CPU usage is above 90%."
