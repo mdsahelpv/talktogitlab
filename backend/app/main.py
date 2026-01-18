@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request, Response
-from fastapi.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from .config import settings
 from .routers import auth, repos, models, query, webhooks, scheduler, analysis, graph, enterprise_auth, audit, rbac, organizations, compliance, repo_permissions, onboarding
 from .scheduler import start_sync_scheduler, stop_sync_scheduler
@@ -12,8 +12,15 @@ from datetime import datetime
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    create_tables()  # Create database tables
-    await start_sync_scheduler()
+    try:
+        create_tables()  # Create database tables
+    except Exception as e:
+        print(f"WARNING: Database connection failed. Application will start but may not function correctly. Error: {e}")
+    
+    try:
+        await start_sync_scheduler()
+    except Exception as e:
+         print(f"WARNING: Scheduler failed to start. Error: {e}")
     yield
     # Shutdown
     await stop_sync_scheduler()

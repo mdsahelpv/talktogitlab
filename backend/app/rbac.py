@@ -1,4 +1,5 @@
 from typing import Dict, List, Any, Optional, Set
+from datetime import datetime
 from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, JSON, ForeignKey, Table
 from sqlalchemy.orm import relationship, Session
 from sqlalchemy import and_, or_
@@ -489,4 +490,4 @@ def has_role(user_roles: List[Dict[str, Any]], required_role: str, resource_type
 
 
 # Import here to avoid circular import
-from datetime import datetime
+# Removed bottom import

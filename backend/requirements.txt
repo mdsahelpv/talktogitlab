@@ -1,5 +1,5 @@
 fastapi==0.104.1
-uvicorn[standard]==0.24.0
+uvicorn==0.24.0
 pydantic==2.5.0
 pydantic-settings==2.1.0
 sqlalchemy==2.0.23
@@ -26,8 +26,8 @@ cryptography==41.0.7
 numpy==1.26.2
 
 # Enterprise Authentication
-python-ldap==3.4.3
-python-saml==2.9.0
+# python-ldap==3.4.3  # Commented out for Windows compatibility
+# python-saml==2.9.0  # Commented out for Windows compatibility
 PyJWT==2.8.0
 
 # LLM Providers
@@ -40,15 +40,16 @@ GitPython==3.1.40
 
 # Code parsing
 tree-sitter==0.20.4
-tree-sitter-python==0.20.4
-tree-sitter-javascript==0.20.4
-tree-sitter-typescript==0.20.4
-tree-sitter-java==0.20.4
-tree-sitter-cpp==0.20.4
-tree-sitter-go==0.20.4
-tree-sitter-rust==0.20.4
-tree-sitter-ruby==0.20.4
-tree-sitter-php==0.20.4
+# Specific language bindings commented out for easier Windows install
+# tree-sitter-python==0.20.4
+# tree-sitter-javascript==0.20.4
+# tree-sitter-typescript==0.20.4
+# tree-sitter-java==0.20.4
+# tree-sitter-cpp==0.20.4
+# tree-sitter-go==0.20.4
+# tree-sitter-rust==0.20.4
+# tree-sitter-ruby==0.20.4
+# tree-sitter-php==0.20.4
 
 # Vector database
 qdrant-client==1.7.3

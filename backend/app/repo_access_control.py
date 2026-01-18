@@ -7,6 +7,7 @@ ensuring users can only access repositories they have permission to use.
 
 import asyncio
 from typing import Dict, List, Any, Optional, Set, Tuple
+import datetime
 from functools import wraps
 from fastapi import HTTPException, Depends
 from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, ForeignKey, JSON
@@ -53,7 +54,7 @@ class RepositoryPermission(Base):
     # Permission details
     permission = Column(String(100), nullable=False)  # From RepoPermission enum
     granted_by = Column(String(255), nullable=False)  # User who granted permission
-    granted_at = Column(DateTime, default=lambda: datetime.utcnow())
+    granted_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     # Optional constraints
     expires_at = Column(DateTime)
@@ -91,8 +92,8 @@ class RepositoryAccessRule(Base):
     priority = Column(Integer, default=0)  # Higher priority rules are evaluated first
     is_active = Column(Boolean, default=True)
     created_by = Column(String(255), nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.utcnow())
-    updated_at = Column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
 
 class RepositoryACL:
@@ -104,7 +105,7 @@ class RepositoryACL:
 
     def grant_permission(self, repository_id: str, user_id: str, permission: RepoPermission,
                         granted_by: str, organization_id: Optional[int] = None,
-                        expires_at: Optional[datetime] = None,
+                        expires_at: Optional[datetime.datetime] = None,
                         source_type: str = "direct", source_id: Optional[str] = None) -> bool:
         """
         Grant a specific permission to a user for a repository.
@@ -137,7 +138,7 @@ class RepositoryACL:
             if existing:
                 # Update existing permission
                 existing.expires_at = expires_at
-                existing.granted_at = datetime.utcnow()
+                existing.granted_at = datetime.datetime.utcnow()
                 existing.granted_by = granted_by
             else:
                 # Create new permission
@@ -226,7 +227,7 @@ class RepositoryACL:
                     RepositoryPermission.user_id == user_id,
                     or_(
                         RepositoryPermission.expires_at.is_(None),
-                        RepositoryPermission.expires_at > datetime.utcnow()
+                        RepositoryPermission.expires_at > datetime.datetime.utcnow()
                     )
                 )
             ).all()
@@ -369,7 +370,7 @@ class RepositoryACL:
                     RepositoryPermission.repository_id == repository_id,
                     or_(
                         RepositoryPermission.expires_at.is_(None),
-                        RepositoryPermission.expires_at > datetime.utcnow()
+                        RepositoryPermission.expires_at > datetime.datetime.utcnow()
                     )
                 )
             ).all()
@@ -641,6 +642,3 @@ def can_access_repository(user_id: str, repository_id: str, required_permission:
         permissions = acl.get_user_permissions(repository_id, user_id, organization_id)
         return len(permissions) > 0
 
-
-# Import here to avoid circular import
-from datetime import datetime
