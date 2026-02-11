@@ -22,7 +22,7 @@ httpx-oauth==0.13.1
 python-jose[cryptography]==3.3.0
 
 # Encryption
-cryptography==41.0.7
+cryptography==46.0.5
 numpy==1.26.2
 
 # Enterprise Authentication
